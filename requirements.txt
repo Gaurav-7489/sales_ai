@@ -1,0 +1,6 @@
+# Dashboard, PDF brain, browser voice and Demo mode
+fastapi>=0.115
+uvicorn[standard]>=0.30
+pypdf>=4.0
+httpx>=0.27
+python-multipart>=0.0.9

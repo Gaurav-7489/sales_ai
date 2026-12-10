@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VandLabs Sales Intelligence</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<!-- icon sprite -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-phone" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 005 5L15 13l5 2v4a2 2 0 01-2 2A16 16 0 013 6a2 2 0 012-2"/></symbol>
+    <symbol id="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13a1 1 0 001.5.9l10.4-6.5a1 1 0 000-1.8L9.5 4.6A1 1 0 008 5.5z"/></symbol>
+    <symbol id="i-book" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5a2 2 0 012-2h13v16H6a2 2 0 00-2 2z"/><path d="M4 19V5M9 7h6M9 11h6"/></symbol>
+    <symbol id="i-users" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0113 0M16 4.5a3.5 3.5 0 010 7M18 14a5 5 0 013.5 6"/></symbol>
+    <symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/></symbol>
+    <symbol id="i-chart" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 00.3 1.8l.1.1a2 2 0 11-2.8 2.8l-.1-.1a1.7 1.7 0 00-2.9 1.2V21a2 2 0 01-4 0v-.1a1.7 1.7 0 00-2.9-1.2l-.1.1a2 2 0 11-2.8-2.8l.1-.1A1.7 1.7 0 003 15H3a2 2 0 010-4h.1a1.7 1.7 0 001.2-2.9l-.1-.1a2 2 0 112.8-2.8l.1.1a1.7 1.7 0 002.9-1.2V3a2 2 0 014 0v.1a1.7 1.7 0 002.9 1.2l.1-.1a2 2 0 112.8 2.8l-.1.1a1.7 1.7 0 001.2 2.9H21a2 2 0 010 4h-.1a1.7 1.7 0 00-1.5 1z"/></symbol>
+    <symbol id="i-upload" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a2 2 0 002 2h12a2 2 0 002-2v-4"/></symbol>
+    <symbol id="i-send" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12l16-8-6 17-3-7z"/></symbol>
+    <symbol id="i-stop" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="3"/></symbol>
+    <symbol id="i-msg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8.5 8.5 0 01-12.6 7.4L3 21l1.6-5.2A8.5 8.5 0 1121 12z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M4 20h16"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9v6h4l5 4V5L8 9zM16 9a4 4 0 010 6M19 6a8 8 0 010 12"/></symbol>
+  </defs>
+</svg>
+
+<template id="aria-tpl">
+  <svg class="aria" viewBox="0 0 120 120" role="img" aria-label="Aria, the AI sales assistant">
+    <g class="antenna"><line x1="60" y1="10" x2="60" y2="26" stroke="#2D2A4A" stroke-width="4" stroke-linecap="round"/><circle cx="60" cy="10" r="7" fill="#FFC93C"/></g>
+    <rect class="ear" x="8" y="52" width="12" height="26" rx="6" fill="#FFC93C"/>
+    <rect class="ear" x="100" y="52" width="12" height="26" rx="6" fill="#FFC93C"/>
+    <rect x="16" y="24" width="88" height="80" rx="30" fill="#4C5BF0"/>
+    <rect x="26" y="36" width="68" height="54" rx="22" fill="#FFFFFF"/>
+    <ellipse class="eye" cx="46" cy="58" rx="6" ry="8" fill="#2D2A4A"/>
+    <ellipse class="eye" cx="74" cy="58" rx="6" ry="8" fill="#2D2A4A"/>
+    <circle cx="36" cy="72" r="5" fill="#FF9EC4" opacity=".8"/>
+    <circle cx="84" cy="72" r="5" fill="#FF9EC4" opacity=".8"/>
+    <rect class="mouth" x="50" y="72" width="20" height="7" rx="3.5" fill="#2D2A4A"/>
+  </svg>
+</template>
+
+<header class="top">
+  <div class="brand">
+    <span data-aria="small"></span>
+    <div>
+      <div class="brand-name">VandLabs Sales Buddy</div>
+      <div class="brand-sub">Aria calls, sells and books meetings</div>
+    </div>
+  </div>
+  <span class="pill grey" id="brain-pill">AI brain</span>
+  <button class="demo-switch" id="demo-switch" role="switch" aria-checked="true">
+    <span class="knob" aria-hidden="true"></span> Demo mode
+  </button>
+</header>
+<div class="banner" id="demo-banner"><div>Demo mode is on: sample data and a pretend phone line. Works without internet. Perfect for presenting!</div></div>
+
+<nav class="tabs" role="tablist" aria-label="Sections">
+  <button class="tab" role="tab" data-tab="call" aria-selected="true"><svg><use href="#i-phone"/></svg><span>Call</span></button>
+  <button class="tab" role="tab" data-tab="brain" aria-selected="false"><svg><use href="#i-book"/></svg><span>Brain</span></button>
+  <button class="tab" role="tab" data-tab="leads" aria-selected="false"><svg><use href="#i-users"/></svg><span>Leads</span></button>
+  <button class="tab" role="tab" data-tab="meetings" aria-selected="false"><svg><use href="#i-cal"/></svg><span>Meetings</span></button>
+  <button class="tab" role="tab" data-tab="stats" aria-selected="false"><svg><use href="#i-chart"/></svg><span>Results</span></button>
+  <button class="tab" role="tab" data-tab="settings" aria-selected="false"><svg><use href="#i-gear"/></svg><span>Settings</span></button>
+</nav>
+
+<main>
+  <!-- ================= CALL ================= -->
+  <section id="view-call" class="view">
+    <div class="call-grid">
+      <div class="card stack">
+        <h2><span class="step">1</span>Who should Aria call?</h2>
+        <div>
+          <label for="lead-select">Customer</label>
+          <select id="lead-select"></select>
+        </div>
+        <div id="lead-card" class="stack small"></div>
+        <div>
+          <label for="call-lang">Language</label>
+          <select id="call-lang">
+            <option value="english">English</option>
+            <option value="hinglish">Hinglish</option>
+            <option value="hindi">Hindi</option>
+          </select>
+        </div>
+        <div>
+          <h3 style="margin-bottom:8px">Safety checks</h3>
+          <ul class="checks" id="lead-checks"></ul>
+        </div>
+        <button class="btn ghost small" data-goto="leads">+ Add a new customer</button>
+      </div>
+
+      <div class="card stage">
+        <h2><span class="step">2</span>Start the call</h2>
+        <span data-aria="big" id="aria-big"></span>
+        <div class="bubble" id="aria-status" aria-live="polite">Hi! I'm Aria. Ready when you are.</div>
+        <div class="call-buttons" id="call-buttons">
+          <button class="btn yellow big" id="btn-demo"><svg><use href="#i-play"/></svg>Play demo call<span class="hint">Watch Aria sell</span></button>
+          <button class="btn blue big" id="btn-talk"><svg><use href="#i-mic"/></svg>Talk to Aria<span class="hint">You be the customer</span></button>
+          <button class="btn green big" id="btn-phone"><svg><use href="#i-phone"/></svg>Call phone<span class="hint" id="phone-hint">Real phone line</span></button>
+        </div>
+        <div class="chat" id="chat" aria-live="polite"><div class="chat-empty">The conversation will show up here.</div></div>
+        <div class="composer hidden" id="composer">
+          <button class="btn blue" id="btn-mic" aria-label="Speak"><svg><use href="#i-mic"/></svg></button>
+          <input id="say-input" placeholder="Or type what the customer says…" aria-label="Customer's words">
+          <button class="btn" id="btn-send" aria-label="Send"><svg><use href="#i-send"/></svg></button>
+          <button class="btn coral" id="btn-end"><svg><use href="#i-stop"/></svg>End</button>
+        </div>
+        <div class="row">
+          <button class="btn ghost small" id="btn-sound" aria-pressed="true"><svg><use href="#i-sound"/></svg><span>Sound on</span></button>
+        </div>
+      </div>
+
+      <div class="stack">
+        <div class="card stack">
+          <h2><span class="step">3</span>What Aria learned</h2>
+          <div class="score">
+            <div class="ring" id="score-ring" style="--p:0"><span id="score-num">0</span></div>
+            <div><b id="score-label">No call yet</b><div class="muted small">How likely they are to buy</div></div>
+          </div>
+          <div><h3 style="margin-bottom:8px">Problems they have</h3><div class="chips" id="needs"><span class="muted small">Waiting…</span></div></div>
+          <div><h3 style="margin-bottom:8px">Worries they raised</h3><div class="chips" id="objections"><span class="muted small">None yet</span></div></div>
+        </div>
+        <div class="card tint-green stack hidden" id="meeting-card"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= BRAIN ================= -->
+  <section id="view-brain" class="view hidden">
+    <div class="two-col">
+      <div class="stack">
+        <div class="card stack">
+          <h2>Teach Aria with your PDFs</h2>
+          <p class="muted">Drop your brochure, price list or portfolio. Aria reads them and learns what to sell. No typing needed.</p>
+          <label class="dropzone" id="dropzone" for="file-input">
+            <svg style="color:var(--blue)"><use href="#i-upload"/></svg>
+            <div style="font-weight:900;font-size:20px;margin-top:6px">Drop PDFs here</div>
+            <div class="muted small">or click to choose · PDF, TXT, MD</div>
+            <input type="file" id="file-input" multiple accept=".pdf,.txt,.md" class="hidden">
+          </label>
+          <div class="list" id="doc-list"></div>
+        </div>
+        <div class="card stack">
+          <h2>Ask Aria a question</h2>
+          <p class="muted small">Check what she would answer a customer, and where she found it.</p>
+          <form class="composer" id="ask-form">
+            <input id="ask-input" placeholder="Do you give support after launch?" aria-label="Question">
+            <button class="btn blue" type="submit">Ask</button>
+          </form>
+          <div id="ask-answer"></div>
+        </div>
+      </div>
+      <div class="stack" id="brain-view"></div>
+    </div>
+  </section>
+
+  <!-- ================= LEADS ================= -->
+  <section id="view-leads" class="view hidden">
+    <div class="two-col">
+      <div class="card stack">
+        <div class="row"><h2 class="grow">Customers</h2><span id="pipeline-chips" class="chips"></span></div>
+        <div class="list" id="lead-list"></div>
+      </div>
+      <div class="stack">
+        <form class="card stack" id="lead-form">
+          <h2>Add a customer</h2>
+          <div class="grid2">
+            <div><label for="lf-name">Name</label><input id="lf-name" required placeholder="Rajesh Mehta"></div>
+            <div><label for="lf-company">Company</label><input id="lf-company" placeholder="Mehta Motors"></div>
+          </div>
+          <div class="grid2">
+            <div><label for="lf-phone">Phone</label><input id="lf-phone" placeholder="98xxxxxxxx"></div>
+            <div><label for="lf-lang">Language</label><select id="lf-lang"><option value="english">English</option><option value="hinglish">Hinglish</option><option value="hindi">Hindi</option></select></div>
+          </div>
+          <div><label for="lf-service">What to sell</label><select id="lf-service"></select></div>
+          <div><label for="lf-info">About their business</label><textarea id="lf-info" placeholder="Car dealership, 2 showrooms, uses Excel"></textarea></div>
+          <label class="check"><input type="checkbox" id="lf-consent"> They agreed to be contacted</label>
+          <button class="btn blue" type="submit">Save customer</button>
+        </form>
+        <div class="card stack">
+          <h3>Add many at once</h3>
+          <p class="muted small">Upload a CSV with columns: name, company, phone, business_info, service, language, consent</p>
+          <label class="btn" for="csv-input"><svg><use href="#i-upload"/></svg>Upload CSV</label>
+          <input type="file" id="csv-input" accept=".csv" class="hidden">
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= MEETINGS ================= -->
+  <section id="view-meetings" class="view hidden">
+    <div class="three-col">
+      <div class="card stack"><h2>Upcoming meetings</h2><div class="list" id="meeting-list"></div></div>
+      <div class="card stack"><h2>Messages to send</h2><p class="muted small">Aria writes them. You check and send.</p><div class="list" id="followup-list"></div></div>
+      <div class="card stack">
+        <h2>When can we meet?</h2>
+        <p class="muted small">Aria only offers these times.</p>
+        <div class="chips" id="avail-days"></div>
+        <div><label for="avail-times">Times (comma separated, 24h)</label><input id="avail-times" placeholder="11:00, 16:00"></div>
+        <div><label for="avail-dur">Meeting length (minutes)</label><input id="avail-dur" type="number" min="10" max="120"></div>
+        <button class="btn blue" id="save-avail">Save times</button>
+        <div><h3 style="margin-bottom:8px">Next free slots</h3><div class="chips" id="slot-list"></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= RESULTS ================= -->
+  <section id="view-stats" class="view hidden">
+    <div class="stack">
+      <div class="tiles" id="tiles"></div>
+      <div class="three-col">
+        <div class="card stack"><h2>Pipeline</h2><div class="stack" id="pipeline-bars"></div></div>
+        <div class="card stack"><h2>Top worries</h2><div class="stack" id="obj-bars"></div></div>
+        <div class="card stack">
+          <h2>Cost calculator</h2>
+          <div class="grid2">
+            <div><label for="cc-calls">Calls a day</label><input id="cc-calls" type="number" value="50"></div>
+            <div><label for="cc-ans">Answer rate %</label><input id="cc-ans" type="number" value="40"></div>
+            <div><label for="cc-min">Minutes a call</label><input id="cc-min" type="number" value="3"></div>
+            <div><label for="cc-days">Work days</label><input id="cc-days" type="number" value="26"></div>
+          </div>
+          <div><label for="cc-rate">Price per minute</label>
+            <select id="cc-rate"><option value="0.38">₹0.38 · phone only, free AI</option><option value="1">₹1 · budget AI</option><option value="2">₹2 · balanced</option><option value="3">₹3 · best quality</option></select></div>
+          <div class="card tint-yellow"><div class="muted small" style="font-weight:800">Every month about</div><div id="cc-out" style="font-family:var(--font-head);font-size:34px;font-weight:800"></div><div class="small muted" id="cc-detail"></div></div>
+        </div>
+      </div>
+      <div class="card stack"><h2>Call history</h2><div class="tablewrap"><table><thead><tr><th>Customer</th><th>When</th><th>Length</th><th>Result</th><th>Summary</th><th>Cost</th></tr></thead><tbody id="call-rows"></tbody></table></div></div>
+    </div>
+  </section>
+
+  <!-- ================= SETTINGS ================= -->
+  <section id="view-settings" class="view hidden">
+    <div class="three-col">
+      <form class="card stack" id="settings-form">
+        <h2>Basics</h2>
+        <div><label for="st-company">Your company</label><input id="st-company"></div>
+        <div><label for="st-agent">Assistant's name</label><input id="st-agent"></div>
+        <div><label for="st-lang">Default language</label><select id="st-lang"><option value="english">English</option><option value="hinglish">Hinglish</option><option value="hindi">Hindi</option></select></div>
+        <div class="grid2">
+          <div><label for="st-start">Call from (hour)</label><input id="st-start" type="number" min="0" max="23"></div>
+          <div><label for="st-end">Call until (hour)</label><input id="st-end" type="number" min="1" max="24"></div>
+        </div>
+        <div><label for="st-rate">Phone cost per minute (₹)</label><input id="st-rate" type="number" step="0.01"></div>
+        <button class="btn blue" type="submit">Save</button>
+      </form>
+      <div class="card stack">
+        <h2>Connections</h2>
+        <p class="muted small">Add keys to the <code>.env</code> file, then restart. Demo mode needs none of these.</p>
+        <ul class="checks" id="integrations"></ul>
+        <hr style="border:0;border-top:3px dashed var(--line);width:100%">
+        <h3>Demo data</h3>
+        <p class="muted small">Puts the sample customers, calls and brochure back.</p>
+        <button class="btn yellow" id="reset-demo">Reset demo data</button>
+      </div>
+      <div class="card stack">
+        <h2>Do-not-call list</h2>
+        <p class="muted small">Aria never calls these numbers. People who say "not interested" are added automatically.</p>
+        <form class="composer" id="dnc-form"><input id="dnc-input" placeholder="98xxxxxxxx" aria-label="Phone number"><button class="btn" type="submit">Add</button></form>
+        <div class="list" id="dnc-list"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

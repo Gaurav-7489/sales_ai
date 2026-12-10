@@ -1,0 +1,3 @@
+# Real phone calls (Plivo + Pipecat). Install after requirements.txt
+-r requirements.txt
+pipecat-ai[groq,sarvam,silero,websocket]>=1.18
