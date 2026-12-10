@@ -5,3 +5,4 @@ __pycache__/
 data/*.db
 data/uploads/
 .pytest_cache/
+data/mode.json
