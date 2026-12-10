@@ -148,3 +148,38 @@ def test_hosted_is_demo_only(client, monkeypatch):
     assert client.get("/api/status").json()["hosted"] is True
     assert client.post("/api/demo", json={"on": False}).status_code == 400
     assert db.is_demo()
+
+
+def test_online_version_uses_groq_for_live_calls(client, monkeypatch):
+    from backend.app import config, llm
+    calls = []
+
+    async def fake_groq(messages, **kw):
+        calls.append(messages)
+        return {"reply": "Hello from Groq", "stage": "discovery", "lead_score": 30, "needs": [], "objections": []}
+
+    monkeypatch.setattr(config, "GROQ_API_KEY", "test-key")
+    monkeypatch.setattr(llm, "chat_json", fake_groq)
+    lead_id = next(l["id"] for l in client.get("/api/leads").json() if not l["dnc"])
+
+    # On a computer, Demo mode stays offline even with a key
+    assert client.get("/api/status").json()["ai_brain"] == "offline"
+    cid = client.post("/api/calls", json={"lead_id": lead_id, "mode": "browser"}).json()["call_id"]
+    assert client.post(f"/api/calls/{cid}/say", json={"text": "yes tell me"}).json()["brain"] == "offline"
+
+    # Online: typed / spoken calls use Groq, the scripted demo call does not
+    monkeypatch.setattr(config, "ON_VERCEL", True)
+    assert client.get("/api/status").json()["ai_brain"] == "groq"
+    cid = client.post("/api/calls", json={"lead_id": lead_id, "mode": "browser"}).json()["call_id"]
+    r = client.post(f"/api/calls/{cid}/say", json={"text": "yes tell me"}).json()
+    assert r["brain"] == "groq" and r["transcript"][-1]["text"] == "Hello from Groq"
+    cid = client.post("/api/calls", json={"lead_id": lead_id, "mode": "demo"}).json()["call_id"]
+    assert client.post(f"/api/calls/{cid}/say", json={"text": "yes tell me"}).json()["brain"] == "offline"
+    assert len(calls) == 1
+
+    # If Groq fails, the call carries on with the offline brain
+    async def broken(messages, **kw):
+        return None
+    monkeypatch.setattr(llm, "chat_json", broken)
+    cid = client.post("/api/calls", json={"lead_id": lead_id, "mode": "browser"}).json()["call_id"]
+    assert client.post(f"/api/calls/{cid}/say", json={"text": "yes tell me"}).json()["brain"] == "offline"

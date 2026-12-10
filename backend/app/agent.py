@@ -183,7 +183,7 @@ async def respond(conn, call_id: int, text: str) -> dict:
         return finish(conn, call_id)
 
     result = None
-    if not sess["demo"] and llm.available():
+    if sess["mode"] != "demo" and llm.allowed(sess["demo"]):  # the scripted demo call stays on the offline brain
         result = await _llm_turn(conn, sess)
     if result is None:
         result = _offline_turn(conn, sess, text)

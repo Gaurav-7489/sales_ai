@@ -15,6 +15,12 @@ def available() -> bool:
     return bool(config.GROQ_API_KEY)
 
 
+def allowed(demo: bool) -> bool:
+    """Whether to use Groq. Demo mode on a computer stays offline so a presentation
+    never depends on the internet; the online version (always in Demo mode) uses it."""
+    return available() and (not demo or config.ON_VERCEL)
+
+
 async def chat_json(messages: list[dict], temperature: float = 0.4, max_tokens: int = 600) -> dict | None:
     if not available():
         return None

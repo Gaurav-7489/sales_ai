@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from . import agent, compliance, config, db, demo, knowledge, scheduling, telephony
+from . import agent, compliance, config, db, demo, knowledge, llm, scheduling, telephony
 
 logging.basicConfig(level=logging.INFO)
 
@@ -57,7 +57,7 @@ def status(conn=Depends(get_conn)):
     return {
         "demo": db.is_demo(), "integrations": config.integrations(), "phone_ready": ready and not db.is_demo(),
         "phone_reason": "Demo mode uses a pretend phone line" if db.is_demo() else reason,
-        "ai_brain": "offline" if db.is_demo() or not config.GROQ_API_KEY else "groq",
+        "ai_brain": "groq" if llm.allowed(db.is_demo()) else "offline",
         "company_name": s["company_name"], "agent_name": s["agent_name"], "hosted": config.ON_VERCEL,
     }
 
@@ -117,14 +117,14 @@ async def upload_documents(files: list[UploadFile] = File(...), conn=Depends(get
             added.append(knowledge.add_document(conn, f.filename or "document.pdf", await f.read()))
         except Exception as exc:
             errors.append({"filename": f.filename, "error": str(exc)})
-    brain = await knowledge.build_brain(conn, allow_llm=not db.is_demo()) if added else knowledge.get_brain(conn)
+    brain = await knowledge.build_brain(conn, allow_llm=llm.allowed(db.is_demo())) if added else knowledge.get_brain(conn)
     return {"added": added, "errors": errors, "brain": brain}
 
 
 @app.delete("/api/documents/{doc_id}")
 async def delete_document(doc_id: int, conn=Depends(get_conn)):
     knowledge.delete_document(conn, doc_id)
-    return {"brain": await knowledge.build_brain(conn, allow_llm=not db.is_demo())}
+    return {"brain": await knowledge.build_brain(conn, allow_llm=llm.allowed(db.is_demo()))}
 
 
 @app.get("/api/brain")
@@ -139,7 +139,7 @@ def put_brain(body: dict, conn=Depends(get_conn)):
 
 @app.post("/api/brain/rebuild")
 async def rebuild_brain(conn=Depends(get_conn)):
-    return await knowledge.build_brain(conn, allow_llm=not db.is_demo())
+    return await knowledge.build_brain(conn, allow_llm=llm.allowed(db.is_demo()))
 
 
 @app.get("/api/knowledge/ask")
