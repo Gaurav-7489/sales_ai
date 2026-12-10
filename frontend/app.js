@@ -537,7 +537,11 @@ function bind() {
   $("#demo-switch").addEventListener("click", async () => {
     if (state.busy) return toast("Finish the call first.");
     const on = $("#demo-switch").getAttribute("aria-checked") !== "true";
-    await api("/api/demo", { json: { on } });
+    try {
+      await api("/api/demo", { json: { on } });
+    } catch (err) {
+      return toast(err.message, 5000);  // e.g. the online version is demo only
+    }
     resetInsights();
     aria(null, on ? "Demo mode on. Let's show off!" : "Real mode. Your own data now.");
     toast(on ? "Demo mode ON: sample data, nothing is dialled." : "Demo mode OFF: your real data.");
@@ -614,6 +618,11 @@ function bind() {
 }
 
 // ---------------- start ----------------
+// Any failed request that no button handled still tells the user what went wrong.
+window.addEventListener("unhandledrejection", (e) => {
+  e.preventDefault();
+  toast(e.reason?.message || "Something went wrong. Please try again.", 5000);
+});
 mountMascots();
 bind();
 if ("speechSynthesis" in window) speechSynthesis.onvoiceschanged = () => {};

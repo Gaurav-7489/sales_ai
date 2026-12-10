@@ -68,6 +68,18 @@ def test_price_answer_uses_pdf_price(client):
     assert "Rs 60,000" in r["transcript"][-1]["text"]
 
 
+def test_price_follows_the_service_the_customer_asks_about(client):
+    lead = client.post("/api/leads", json={"name": "Test Person", "company": "Test Motors", "phone": "9811111112",
+                                           "service": "Automotive Intelligence", "consent": True}).json()
+    cid = client.post("/api/calls", json={"lead_id": lead["id"], "mode": "browser"}).json()["call_id"]
+    r = client.post(f"/api/calls/{cid}/say", json={"text": "Hi, what does a website cost?"}).json()
+    assert "Website development" in r["transcript"][-1]["text"] and "Rs 25,000" in r["transcript"][-1]["text"]
+    r = client.post(f"/api/calls/{cid}/say", json={"text": "my business is small, how much?"}).json()
+    assert "Rs 25,000" in r["transcript"][-1]["text"]  # still talking about the website
+    r = client.post(f"/api/calls/{cid}/say", json={"text": "ok the first one"}).json()
+    assert r["meeting"]["topic"] == "Demo: Website development"
+
+
 def test_opt_out_ends_call_and_blocks_number(client):
     lead = client.post("/api/leads", json={"name": "No Thanks", "phone": "9822222222", "consent": True}).json()
     call = client.post("/api/calls", json={"lead_id": lead["id"], "mode": "browser"}).json()

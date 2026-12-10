@@ -83,7 +83,7 @@ NEEDS = {
     r"staff|time|busy team|employees": "Team spends too much time on routine work",
 }
 OBJECTIONS = [
-    (r"price|cost|kitna|kitne|charges|budget|expensive|mehenga|mehnga|afford|fees|kimat|कीमत", "price", "Price"),
+    (r"price|cost|how much|kitna|kitne|charges|budget|expensive|mehenga|mehnga|afford|fees|kimat|कीमत", "price", "Price"),
     (r"send (me )?(the )?details|whatsapp pe bhej|email|brochure|send info|details bhej", "details", "Wants details first"),
     (r"already (have|use|using)|pehle se|we use|humare paas|existing (system|software)|पहले से", "already", "Already has a solution"),
 ]
@@ -252,8 +252,23 @@ def _pick_service(conn, sess) -> dict | None:
     ctx = " ".join([sess["lead"].get("service", ""), sess["lead"].get("business_info", ""), " ".join(sess["needs"]),
                     " ".join(h["text"] for h in sess["history"] if h["role"] == "prospect")]).lower()
     want = (sess["lead"].get("service") or "").lower()
+    latest = next((h["text"].lower() for h in reversed(sess["history"]) if h["role"] == "prospect"), "")
+
+    name_words = {s["name"]: set(re.findall(r"[a-z]{4,}", s["name"].lower())) for s in services}
+    shared = {w for w in set().union(*name_words.values()) if sum(w in ws for ws in name_words.values()) > 1}
+
+    def named(s, text):  # distinctive words of the service's name the customer used ("website" -> Website development)
+        return sum(1 for w in name_words[s["name"]] - shared if w[:6] in text)
+
+    # If the customer just asked about a specific service, talk about that one (and remember it).
+    asked = max(services, key=lambda s: named(s, latest))
+    if named(asked, latest):
+        sess["focus_service"] = asked["name"]
+    focus = sess.get("focus_service")
 
     def score(s):
+        if focus and s["name"] == focus:
+            return 1000
         bonus = 5 if want and want in s["name"].lower() else 0
         words = set(re.findall(r"[a-z]{4,}", (s["name"] + " " + s.get("description", "") + " " + s.get("ideal_for", "")).lower()))
         return bonus + sum(1 for w in words if w in ctx)
