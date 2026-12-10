@@ -443,8 +443,10 @@ async function refreshSettings() {
   const items = [
     [i.groq, "Groq AI brain", "GROQ_API_KEY: smarter replies (free tier)"],
     [i.sarvam, "Sarvam voice", "SARVAM_API_KEY: natural Hindi / Hinglish voice"],
-    [i.plivo, "Plivo phone line", "PLIVO_AUTH_ID, PLIVO_AUTH_TOKEN, PLIVO_FROM_NUMBER"],
-    [i.public_url, "Public address", "PUBLIC_URL: so Plivo can reach this app"],
+    i.phone_provider === "twilio"
+      ? [i.twilio, "Twilio phone line", "TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER"]
+      : [i.plivo, "Phone line (Twilio or Plivo)", "TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER, or PLIVO_AUTH_ID, PLIVO_AUTH_TOKEN, PLIVO_FROM_NUMBER"],
+    [i.public_url, "Public address", "PUBLIC_URL: so the phone company can reach this app"],
   ];
   $("#integrations").innerHTML = items.map(([ok, name, hint]) => `<li><span class="tick ${ok ? "" : "no"}" aria-hidden="true">${ok ? "✓" : "–"}</span><div><div>${name}</div><div class="muted small" style="font-weight:600">${hint}</div></div></li>`).join("");
   $("#dnc-list").innerHTML = dnc.map((d) => `<div class="item"><div class="grow"><b>${esc(d.phone)}</b><div class="muted small">${esc(d.reason)}</div></div>

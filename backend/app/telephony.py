@@ -1,9 +1,10 @@
-"""Real phone calls: Plivo dials the prospect and streams the audio to a
-Pipecat pipeline (Groq Whisper → Groq LLM → Sarvam/Groq voice) over a websocket.
+"""Real phone calls: Twilio or Plivo dials the prospect and streams the audio to
+a Pipecat pipeline (Groq Whisper → Groq LLM → Sarvam/Groq voice) over a websocket.
 
-Needs: requirements-phone.txt, GROQ_API_KEY, PLIVO_* keys and PUBLIC_URL
-(a public https address for this server, e.g. from ngrok or cloudflared).
+Needs: requirements-phone.txt, GROQ_API_KEY, TWILIO_* or PLIVO_* keys and
+PUBLIC_URL (a public https address for this server, e.g. from cloudflared).
 """
+import asyncio
 import logging
 from xml.sax.saxutils import escape
 
@@ -12,11 +13,20 @@ import httpx
 from . import agent, config, db, knowledge, prompts, scheduling
 
 log = logging.getLogger("sales_ai.phone")
+_WRAP_UPS: set = set()  # keeps end-of-call tasks alive until they finish
+
+
+PROVIDER_NAMES = {"twilio": "Twilio", "plivo": "Plivo"}
+PROVIDER_KEYS = {
+    "twilio": "TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / TWILIO_FROM_NUMBER",
+    "plivo": "PLIVO_AUTH_ID / PLIVO_AUTH_TOKEN / PLIVO_FROM_NUMBER",
+}
 
 
 def phone_ready() -> tuple[bool, str]:
     i = config.integrations()
-    missing = [n for n, ok in (("PLIVO_AUTH_ID / PLIVO_AUTH_TOKEN / PLIVO_FROM_NUMBER", i["plivo"]),
+    provider = config.phone_provider()
+    missing = [n for n, ok in ((PROVIDER_KEYS[provider], i[provider]),
                                ("PUBLIC_URL", i["public_url"]), ("GROQ_API_KEY", i["groq"])) if not ok]
     if missing:
         return False, "Add to .env: " + ", ".join(missing)
@@ -28,7 +38,9 @@ def phone_ready() -> tuple[bool, str]:
 
 
 async def dial(conn, call_id: int, to_number: str) -> str:
-    """Ask Plivo to place the call. Plivo then fetches /plivo/answer."""
+    """Ask the phone company to place the call. It then fetches /<provider>/answer."""
+    if config.phone_provider() == "twilio":
+        return await _dial_twilio(conn, call_id, to_number)
     url = f"https://api.plivo.com/v1/Account/{config.PLIVO_AUTH_ID}/Call/"
     payload = {
         "from": config.PLIVO_FROM_NUMBER.lstrip("+"),
@@ -48,9 +60,43 @@ async def dial(conn, call_id: int, to_number: str) -> str:
     return str(uuid)
 
 
+async def _dial_twilio(conn, call_id: int, to_number: str) -> str:
+    sid = config.TWILIO_ACCOUNT_SID
+    payload = {
+        "To": "+" + to_number.lstrip("+"),
+        "From": "+" + config.TWILIO_FROM_NUMBER.lstrip("+"),
+        "Url": f"{config.PUBLIC_URL}/twilio/answer?call_id={call_id}",
+        "Method": "POST",
+        "StatusCallback": f"{config.PUBLIC_URL}/twilio/status?call_id={call_id}",
+        "StatusCallbackMethod": "POST",
+        "StatusCallbackEvent": "completed",
+        "Timeout": "30",
+        "TimeLimit": "600",
+    }
+    async with httpx.AsyncClient(timeout=20) as client:
+        r = await client.post(f"https://api.twilio.com/2010-04-01/Accounts/{sid}/Calls.json",
+                              data=payload, auth=(sid, config.TWILIO_AUTH_TOKEN))
+        if r.status_code >= 400:  # Twilio explains the problem, e.g. an unverified number on a trial account
+            raise RuntimeError(r.json().get("message") or r.text)
+        call_sid = r.json().get("sid", "")
+    db.update(conn, "calls", call_id, {"provider_call_id": str(call_sid)})
+    return str(call_sid)
+
+
+def _ws_base() -> str:
+    return config.PUBLIC_URL.replace("https://", "wss://").replace("http://", "ws://")
+
+
+def twilio_answer_xml(call_id: int) -> str:
+    stream = escape(f"{_ws_base()}/ws/twilio/{call_id}", {'"': "&quot;"})
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n'
+        f'  <Connect><Stream url="{stream}"/></Connect>\n</Response>'
+    )
+
+
 def answer_xml(call_id: int) -> str:
-    ws = config.PUBLIC_URL.replace("https://", "wss://").replace("http://", "ws://")
-    stream = escape(f"{ws}/ws/plivo/{call_id}")
+    stream = escape(f"{_ws_base()}/ws/plivo/{call_id}")
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n<Response>\n'
         '  <Stream keepCallAlive="true" bidirectional="true" contentType="audio/x-mulaw;rate=8000">'
@@ -58,7 +104,7 @@ def answer_xml(call_id: int) -> str:
     )
 
 
-async def run_phone_bot(websocket, call_id: int) -> None:
+async def run_phone_bot(websocket, call_id: int, provider: str = "plivo") -> None:
     """One Pipecat pipeline per answered call."""
     from pipecat.audio.vad.silero import SileroVADAnalyzer
     from pipecat.frames.frames import EndFrame, LLMRunFrame, LLMTextFrame, LLMFullResponseEndFrame, TranscriptionFrame
@@ -69,7 +115,6 @@ async def run_phone_bot(websocket, call_id: int) -> None:
     from pipecat.processors.aggregators.llm_response_universal import LLMContextAggregatorPair, LLMUserAggregatorParams
     from pipecat.processors.frame_processor import FrameDirection, FrameProcessor
     from pipecat.runner.utils import parse_telephony_websocket
-    from pipecat.serializers.plivo import PlivoFrameSerializer
     from pipecat.services.groq.llm import GroqLLMService
     from pipecat.services.groq.stt import GroqSTTService
     from pipecat.transports.websocket.fastapi import FastAPIWebsocketParams, FastAPIWebsocketTransport
@@ -80,10 +125,20 @@ async def run_phone_bot(websocket, call_id: int) -> None:
         await websocket.close()
         return
     _, call_data = await parse_telephony_websocket(websocket)
-    serializer = PlivoFrameSerializer(
-        stream_id=call_data["stream_id"], call_id=call_data["call_id"],
-        auth_id=config.PLIVO_AUTH_ID, auth_token=config.PLIVO_AUTH_TOKEN,
-    )
+    if provider == "twilio":
+        from pipecat.serializers.twilio import TwilioFrameSerializer
+
+        serializer = TwilioFrameSerializer(
+            stream_sid=call_data["stream_id"], call_sid=call_data["call_id"],
+            account_sid=config.TWILIO_ACCOUNT_SID, auth_token=config.TWILIO_AUTH_TOKEN,
+        )
+    else:
+        from pipecat.serializers.plivo import PlivoFrameSerializer
+
+        serializer = PlivoFrameSerializer(
+            stream_id=call_data["stream_id"], call_id=call_data["call_id"],
+            auth_id=config.PLIVO_AUTH_ID, auth_token=config.PLIVO_AUTH_TOKEN,
+        )
     transport = FastAPIWebsocketTransport(
         websocket=websocket,
         params=FastAPIWebsocketParams(
@@ -148,8 +203,14 @@ async def run_phone_bot(websocket, call_id: int) -> None:
     async def _disconnected(_transport, _ws):
         await task.queue_frames([EndFrame()])
 
-    await PipelineRunner(handle_sigint=False).run(task)
-    await agent.analyze_transcript(conn, call_id)
+    try:
+        await PipelineRunner(handle_sigint=False).run(task)
+    finally:
+        # Always save the outcome, even when a hang-up cancels the pipeline.
+        wrap_up = asyncio.ensure_future(agent.analyze_transcript(conn, call_id))
+        _WRAP_UPS.add(wrap_up)
+        wrap_up.add_done_callback(_WRAP_UPS.discard)
+        await asyncio.shield(wrap_up)
 
 
 def _make_tts(language: str):
@@ -165,7 +226,7 @@ def _make_tts(language: str):
 
 
 def on_hangup(conn, call_id: int) -> None:
-    """Plivo hangup callback: if nobody answered, close the call record."""
+    """Hangup callback (Twilio or Plivo): if nobody answered, close the call record."""
     sess = agent.SESSIONS.get(call_id)
     if sess and not sess.get("finished") and len(sess["history"]) <= 1:
         sess["outcome"] = "no_answer"

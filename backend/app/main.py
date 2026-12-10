@@ -1,4 +1,4 @@
-"""FastAPI server: the JSON API, the dashboard files and the Plivo webhooks.
+"""FastAPI server: the JSON API, the dashboard files and the Twilio / Plivo webhooks.
 Run:  uvicorn backend.app.main:app --reload   (from the project folder)"""
 import csv
 import io
@@ -256,7 +256,8 @@ async def start_call(body: CallIn, conn=Depends(get_conn)):
         except Exception as exc:
             agent.SESSIONS[sess["call_id"]]["outcome"] = "no_answer"
             agent.finish(conn, sess["call_id"])
-            raise HTTPException(502, f"Plivo could not place the call: {exc}")
+            name = telephony.PROVIDER_NAMES[config.phone_provider()]
+            raise HTTPException(502, f"{name} could not place the call: {exc}")
     return sess
 
 
@@ -390,6 +391,24 @@ def stats(conn=Depends(get_conn)):
         "outcomes": dict(outcomes), "pipeline": dict(Counter(l["status"] for l in leads)),
         "top_objections": objections.most_common(5), "top_needs": needs.most_common(5),
     }
+
+
+# ---------------- Twilio webhooks ----------------
+@app.api_route("/twilio/answer", methods=["GET", "POST"])
+def twilio_answer(call_id: int):
+    return Response(telephony.twilio_answer_xml(call_id), media_type="application/xml")
+
+
+@app.api_route("/twilio/status", methods=["GET", "POST"])
+def twilio_status(call_id: int, conn=Depends(get_conn)):
+    telephony.on_hangup(conn, call_id)
+    return PlainTextResponse("ok")
+
+
+@app.websocket("/ws/twilio/{call_id}")
+async def twilio_ws(websocket: WebSocket, call_id: int):
+    await websocket.accept()
+    await telephony.run_phone_bot(websocket, call_id, provider="twilio")
 
 
 # ---------------- Plivo webhooks ----------------

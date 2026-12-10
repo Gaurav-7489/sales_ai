@@ -36,6 +36,18 @@ PLIVO_AUTH_ID = env("PLIVO_AUTH_ID")
 PLIVO_AUTH_TOKEN = env("PLIVO_AUTH_TOKEN")
 PLIVO_FROM_NUMBER = env("PLIVO_FROM_NUMBER")
 PUBLIC_URL = env("PUBLIC_URL").rstrip("/")  # e.g. https://abcd.ngrok-free.app
+TWILIO_ACCOUNT_SID = env("TWILIO_ACCOUNT_SID")
+TWILIO_AUTH_TOKEN = env("TWILIO_AUTH_TOKEN")
+TWILIO_FROM_NUMBER = env("TWILIO_FROM_NUMBER")
+
+
+def phone_provider() -> str:
+    """Which phone company places real calls: PHONE_PROVIDER in .env, otherwise
+    Twilio when its keys are set, otherwise Plivo."""
+    chosen = env("PHONE_PROVIDER").lower()
+    if chosen in ("twilio", "plivo"):
+        return chosen
+    return "twilio" if TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER else "plivo"
 
 
 def integrations() -> dict:
@@ -44,5 +56,7 @@ def integrations() -> dict:
         "groq": bool(GROQ_API_KEY),
         "sarvam": bool(SARVAM_API_KEY),
         "plivo": bool(PLIVO_AUTH_ID and PLIVO_AUTH_TOKEN and PLIVO_FROM_NUMBER),
+        "twilio": bool(TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER),
+        "phone_provider": phone_provider(),
         "public_url": bool(PUBLIC_URL),
     }

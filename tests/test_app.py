@@ -183,3 +183,85 @@ def test_online_version_uses_groq_for_live_calls(client, monkeypatch):
     monkeypatch.setattr(llm, "chat_json", broken)
     cid = client.post("/api/calls", json={"lead_id": lead_id, "mode": "browser"}).json()["call_id"]
     assert client.post(f"/api/calls/{cid}/say", json={"text": "yes tell me"}).json()["brain"] == "offline"
+
+
+@pytest.fixture()
+def twilio_keys(monkeypatch):
+    from backend.app import config
+    monkeypatch.setattr(config, "TWILIO_ACCOUNT_SID", "AC123")
+    monkeypatch.setattr(config, "TWILIO_AUTH_TOKEN", "secret")
+    monkeypatch.setattr(config, "TWILIO_FROM_NUMBER", "+17372508034")
+    monkeypatch.setattr(config, "PUBLIC_URL", "https://abc.trycloudflare.com")
+    monkeypatch.setattr(config, "GROQ_API_KEY", "test-key")
+    return config
+
+
+def _fake_twilio(monkeypatch, status=201, body=None):
+    import httpx
+    from backend.app import telephony
+    sent = []
+
+    def handler(request):
+        sent.append(request)
+        return httpx.Response(status, json=body or {"sid": "CA999"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(telephony.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    monkeypatch.setattr(telephony, "phone_ready", lambda: (True, ""))  # pretend the phone packages are installed
+    return sent
+
+
+def test_twilio_is_chosen_and_explained(client, twilio_keys, monkeypatch):
+    from backend.app import telephony
+    assert twilio_keys.phone_provider() == "twilio"
+    assert client.get("/api/status").json()["integrations"]["phone_provider"] == "twilio"
+    monkeypatch.setattr(twilio_keys, "TWILIO_FROM_NUMBER", "")
+    assert twilio_keys.phone_provider() == "plivo"  # Twilio needs all three keys
+    monkeypatch.setattr(twilio_keys, "TWILIO_FROM_NUMBER", "+17372508034")
+    monkeypatch.setenv("PHONE_PROVIDER", "plivo")
+    assert twilio_keys.phone_provider() == "plivo"
+    monkeypatch.delenv("PHONE_PROVIDER")
+    ok, reason = telephony.phone_ready()
+    assert ok or "requirements-phone" in reason  # keys are complete; only the packages may be missing
+
+
+def test_twilio_call_is_placed(client, twilio_keys, monkeypatch):
+    from urllib.parse import parse_qs
+    sent = _fake_twilio(monkeypatch)
+    client.post("/api/demo", json={"on": False})
+    try:
+        lead = client.post("/api/leads", json={"name": "Phone Lead", "phone": "8580434365", "consent": True}).json()
+        from backend.app import compliance
+        monkeypatch.setattr(compliance, "within_hours", lambda conn, now=None: True)
+        r = client.post("/api/calls", json={"lead_id": lead["id"], "mode": "phone"})
+        assert r.status_code == 200, r.text
+        call_id = r.json()["call_id"]
+        req = sent[0]
+        assert str(req.url) == "https://api.twilio.com/2010-04-01/Accounts/AC123/Calls.json"
+        form = {k: v[0] for k, v in parse_qs(req.content.decode()).items()}
+        assert form["To"] == "+918580434365" and form["From"] == "+17372508034"
+        assert form["Url"] == f"https://abc.trycloudflare.com/twilio/answer?call_id={call_id}"
+        assert form["StatusCallback"] == f"https://abc.trycloudflare.com/twilio/status?call_id={call_id}"
+
+        xml = client.post(f"/twilio/answer?call_id={call_id}").text
+        assert f'<Stream url="wss://abc.trycloudflare.com/ws/twilio/{call_id}"/>' in xml and "<Connect>" in xml
+
+        # nobody picked up: Twilio's status callback closes the call as "no answer"
+        assert client.post(f"/twilio/status?call_id={call_id}", data={"CallStatus": "no-answer"}).text == "ok"
+        assert client.get(f"/api/calls/{call_id}").json()["outcome"] == "no_answer"
+    finally:
+        client.post("/api/demo", json={"on": True})
+
+
+def test_twilio_refusal_is_shown(client, twilio_keys, monkeypatch):
+    _fake_twilio(monkeypatch, status=400, body={"message": "The number +918580434365 is unverified."})
+    client.post("/api/demo", json={"on": False})
+    try:
+        lead = client.post("/api/leads", json={"name": "Phone Lead", "phone": "8580434365", "consent": True}).json()
+        from backend.app import compliance
+        monkeypatch.setattr(compliance, "within_hours", lambda conn, now=None: True)
+        r = client.post("/api/calls", json={"lead_id": lead["id"], "mode": "phone"})
+        assert r.status_code == 502
+        assert r.json()["detail"] == "Twilio could not place the call: The number +918580434365 is unverified."
+    finally:
+        client.post("/api/demo", json={"on": True})
