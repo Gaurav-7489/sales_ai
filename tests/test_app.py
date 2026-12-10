@@ -128,3 +128,11 @@ def test_titles_in_names():
     from backend.app.agent import first_name
     assert first_name("Dr. Anita Rao") == "Dr. Anita"
     assert first_name("Rajesh Mehta") == "Rajesh"
+
+
+def test_hosted_is_demo_only(client, monkeypatch):
+    from backend.app import config
+    monkeypatch.setattr(config, "ON_VERCEL", True)
+    assert client.get("/api/status").json()["hosted"] is True
+    assert client.post("/api/demo", json={"on": False}).status_code == 400
+    assert db.is_demo()

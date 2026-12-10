@@ -104,6 +104,8 @@ def now_iso() -> str:
 
 
 def is_demo() -> bool:
+    if config.ON_VERCEL:
+        return True  # hosted copy has no permanent storage, so it is a demo only
     f = Path(config.DATA_DIR) / _MODE_FILE
     if not f.exists():
         return True  # first run starts in demo mode so the app is never empty

@@ -233,7 +233,10 @@ async function sendLine(text, token) {
   try {
     call = await api(`/api/calls/${state.call.call_id}/say`, { json: { text } });
   } catch (e) {
-    toast(e.message);
+    toast(e.message.includes("not active") ? "The call was reset. Please start it again." : e.message, 5000);
+    setCalling(false);
+    state.stopToken++;
+    aria(null, "Oops, let's try that again!");
     return;
   }
   if (token !== state.stopToken) return;
@@ -453,6 +456,7 @@ async function refreshStatus() {
   state.status = await api("/api/status");
   const demo = state.status.demo;
   $("#demo-switch").setAttribute("aria-checked", String(demo));
+  if (state.status.hosted) $("#demo-banner div").textContent = "This is the online demo: sample data and a pretend phone line. Download the app to use your own data and real calls.";
   $("#demo-banner").classList.toggle("hidden", !demo);
   const pill = $("#brain-pill");
   pill.textContent = state.status.ai_brain === "groq" ? "AI brain: Groq" : "AI brain: offline";

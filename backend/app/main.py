@@ -26,7 +26,14 @@ async def lifespan(_app):
 app = FastAPI(title="VandLabs Sales Intelligence", lifespan=lifespan)
 
 
+_seeded = False
+
+
 def get_conn():
+    global _seeded
+    if not _seeded:  # serverless hosts may skip startup hooks, so seed on first use
+        _ensure_demo_data()
+        _seeded = True
     conn = db.connect()
     try:
         yield conn
@@ -51,7 +58,7 @@ def status(conn=Depends(get_conn)):
         "demo": db.is_demo(), "integrations": config.integrations(), "phone_ready": ready and not db.is_demo(),
         "phone_reason": "Demo mode uses a pretend phone line" if db.is_demo() else reason,
         "ai_brain": "offline" if db.is_demo() or not config.GROQ_API_KEY else "groq",
-        "company_name": s["company_name"], "agent_name": s["agent_name"],
+        "company_name": s["company_name"], "agent_name": s["agent_name"], "hosted": config.ON_VERCEL,
     }
 
 
@@ -61,6 +68,8 @@ class DemoIn(BaseModel):
 
 @app.post("/api/demo")
 def set_demo(body: DemoIn):
+    if config.ON_VERCEL and not body.on:
+        raise HTTPException(400, "The online version is demo only. Run the app on your computer to use real data.")
     db.set_demo(body.on)
     _ensure_demo_data()
     return {"demo": db.is_demo()}

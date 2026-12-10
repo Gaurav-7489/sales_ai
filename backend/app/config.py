@@ -3,7 +3,9 @@ import os
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DATA_DIR = Path(os.getenv("SALES_AI_DATA_DIR", ROOT / "data"))
+# On Vercel only /tmp is writable, and it is wiped when the function restarts.
+ON_VERCEL = bool(os.getenv("VERCEL"))
+DATA_DIR = Path(os.getenv("SALES_AI_DATA_DIR") or ("/tmp/sales_ai" if ON_VERCEL else ROOT / "data"))
 FRONTEND_DIR = ROOT / "frontend"
 SAMPLE_DIR = ROOT / "sample"
 
