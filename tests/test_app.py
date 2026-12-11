@@ -265,3 +265,102 @@ def test_twilio_refusal_is_shown(client, twilio_keys, monkeypatch):
         assert r.json()["detail"] == "Twilio could not place the call: The number +918580434365 is unverified."
     finally:
         client.post("/api/demo", json={"on": True})
+
+
+@pytest.fixture()
+def online_calls(monkeypatch):
+    """The online version with ElevenLabs set up, talking to a fake ElevenLabs."""
+    import httpx
+    from backend.app import compliance, config, telephony
+    for k, v in {"ON_VERCEL": True, "ELEVENLABS_API_KEY": "el-key", "ELEVENLABS_AGENT_ID": "agent_1",
+                 "ELEVENLABS_PHONE_NUMBER_ID": "", "TWILIO_ACCOUNT_SID": "AC123", "TWILIO_AUTH_TOKEN": "secret",
+                 "TWILIO_FROM_NUMBER": "+17372508034", "CALL_PASSWORD": "open-sesame", "GROQ_API_KEY": ""}.items():
+        monkeypatch.setattr(config, k, v)
+    monkeypatch.setattr(compliance, "within_hours", lambda conn, now=None: True)
+    telephony._EL_NUMBER.clear()
+    fake = {"requests": [], "status": "in-progress", "transcript": []}
+
+    def handler(request):
+        fake["requests"].append(request)
+        path = request.url.path
+        if path.endswith("/phone-numbers") and request.method == "GET":
+            return httpx.Response(200, json=[])
+        if path.endswith("/phone-numbers"):
+            return httpx.Response(200, json={"phone_number_id": "pn_1"})
+        if path.endswith("/twilio/outbound-call"):
+            return httpx.Response(200, json={"success": True, "message": "ok", "conversation_id": "conv_1", "callSid": "CA1"})
+        if path.endswith("/conversations/conv_1"):
+            return httpx.Response(200, json={"status": fake["status"], "transcript": fake["transcript"],
+                                             "metadata": {"call_duration_secs": 42}})
+        return httpx.Response(404, json={"detail": "unknown"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(telephony.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    return fake
+
+
+def _poll(client, call_id):
+    from backend.app import agent
+    agent.SESSIONS[call_id]["el_synced_at"] = 0  # skip the 2.5 s pause between ElevenLabs reads
+    return client.get(f"/api/calls/{call_id}").json()
+
+
+def test_online_call_needs_password_and_a_real_customer(client, online_calls, monkeypatch):
+    from backend.app import config
+    status = client.get("/api/status").json()
+    assert status["online_calls"] is True and status["phone_ready"] is True
+    sample = next(l for l in client.get("/api/leads").json() if not l["dnc"])
+    lead = client.post("/api/leads", json={"name": "Me", "phone": "8580434365", "consent": True}).json()
+    r = client.post("/api/calls", json={"lead_id": lead["id"], "mode": "phone", "password": "wrong"})
+    assert r.status_code == 401
+    r = client.post("/api/calls", json={"lead_id": sample["id"], "mode": "phone", "password": "open-sesame"})
+    assert r.status_code == 400 and "made-up number" in r.json()["detail"]
+    assert online_calls["requests"] == []  # nothing was dialled
+    # without a call password the online version stays a demo
+    monkeypatch.setattr(config, "CALL_PASSWORD", "")
+    assert client.get("/api/status").json()["online_calls"] is False
+    from backend.app import agent
+    cid = client.post("/api/calls", json={"lead_id": lead["id"], "mode": "phone"}).json()["call_id"]
+    assert agent.SESSIONS[cid]["mode"] == "demo" and online_calls["requests"] == []
+
+
+def test_online_call_through_elevenlabs(client, online_calls):
+    import json as _json
+    lead = client.post("/api/leads", json={"name": "Gaurav Test", "company": "Test Cafe", "phone": "8580434365",
+                                           "service": "Website development", "consent": True}).json()
+    r = client.post("/api/calls", json={"lead_id": lead["id"], "mode": "phone", "password": "open-sesame"})
+    assert r.status_code == 200, r.text
+    call_id = r.json()["call_id"]
+    opening = r.json()["transcript"][0]["text"]
+
+    imported = _json.loads(online_calls["requests"][1].content)
+    assert imported == {"provider": "twilio", "phone_number": "+17372508034", "label": "Sales Buddy line",
+                        "sid": "AC123", "token": "secret"}
+    sent = online_calls["requests"][2]
+    assert sent.headers["xi-api-key"] == "el-key"
+    body = _json.loads(sent.content)
+    assert body["agent_id"] == "agent_1" and body["agent_phone_number_id"] == "pn_1" and body["to_number"] == "+918580434365"
+    agent_override = body["conversation_initiation_client_data"]["conversation_config_override"]["agent"]
+    assert agent_override["first_message"] == opening and agent_override["language"] == "en"
+    assert "Rs 25,000" in agent_override["prompt"]["prompt"] and "Gaurav Test" in agent_override["prompt"]["prompt"]
+
+    # while the call runs, the dashboard sees the transcript
+    online_calls["transcript"] = [{"role": "agent", "message": opening}, {"role": "user", "message": "Haan, website chahiye"},
+                                  {"role": "agent", "message": None}]
+    live = _poll(client, call_id)
+    assert not live["ended"] and live["transcript"][-1] == {"role": "prospect", "text": "Haan, website chahiye"}
+
+    # when ElevenLabs says the call is over, the outcome is saved
+    online_calls["status"] = "done"
+    done = _poll(client, call_id)
+    assert done["ended"]
+    row = next(c for c in client.get("/api/calls").json() if c["id"] == call_id)
+    assert row["status"] == "done" and row["duration_sec"] == 42 and row["provider_call_id"] == "conv_1"
+    assert len(row["transcript"]) == 2
+
+
+def test_online_call_not_answered(client, online_calls):
+    lead = client.post("/api/leads", json={"name": "Me", "phone": "8580434365", "consent": True}).json()
+    call_id = client.post("/api/calls", json={"lead_id": lead["id"], "mode": "phone", "password": "open-sesame"}).json()["call_id"]
+    online_calls["status"] = "failed"
+    assert _poll(client, call_id)["outcome"] == "no_answer"

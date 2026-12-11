@@ -1,6 +1,7 @@
 """FastAPI server: the JSON API, the dashboard files and the Twilio / Plivo webhooks.
 Run:  uvicorn backend.app.main:app --reload   (from the project folder)"""
 import csv
+import hmac
 import io
 import json
 import logging
@@ -53,10 +54,12 @@ def _ensure_demo_data() -> None:
 @app.get("/api/status")
 def status(conn=Depends(get_conn)):
     ready, reason = telephony.phone_ready()
+    online_calls = telephony.online_calls_ready()
     s = db.all_settings(conn)
     return {
-        "demo": db.is_demo(), "integrations": config.integrations(), "phone_ready": ready and not db.is_demo(),
-        "phone_reason": "Demo mode uses a pretend phone line" if db.is_demo() else reason,
+        "demo": db.is_demo(), "integrations": config.integrations(),
+        "phone_ready": ready and (online_calls or not db.is_demo()), "online_calls": online_calls,
+        "phone_reason": "" if online_calls else "Demo mode uses a pretend phone line" if db.is_demo() else reason,
         "ai_brain": "groq" if llm.allowed(db.is_demo()) else "offline",
         "company_name": s["company_name"], "agent_name": s["agent_name"], "hosted": config.ON_VERCEL,
     }
@@ -229,6 +232,10 @@ class CallIn(BaseModel):
     lead_id: int
     mode: str = "browser"  # browser | demo | phone
     language: str | None = None
+    password: str | None = None  # needed for real calls from the online version
+
+
+SAMPLE_PHONES = {compliance.normalize_phone(lead[2]) for lead in demo.LEADS}
 
 
 @app.post("/api/calls")
@@ -240,12 +247,18 @@ async def start_call(body: CallIn, conn=Depends(get_conn)):
         raise HTTPException(400, f"{lead['name']} asked not to be called (do-not-call list).")
     mode = body.mode
     if mode == "phone":
-        if db.is_demo():
+        online = telephony.online_calls_ready()
+        if db.is_demo() and not online:
             mode = "demo"
         else:
             ready, reason = telephony.phone_ready()
             if not ready:
                 raise HTTPException(400, reason)
+            if online:
+                if not hmac.compare_digest((body.password or "").encode(), config.CALL_PASSWORD.encode()):
+                    raise HTTPException(401, "Wrong call password.")
+                if compliance.normalize_phone(lead["phone"]) in SAMPLE_PHONES:
+                    raise HTTPException(400, "This sample customer has a made-up number. Add your own customer to place a real call.")
             failed = [c["label"] for c in compliance.checks(conn, lead) if not c["ok"]]
             if failed:
                 raise HTTPException(400, "Can't call yet: " + "; ".join(failed))
@@ -274,15 +287,21 @@ async def say(call_id: int, body: SayIn, conn=Depends(get_conn)):
 
 
 @app.post("/api/calls/{call_id}/end")
-def end_call(call_id: int, conn=Depends(get_conn)):
+async def end_call(call_id: int, conn=Depends(get_conn)):
     if call_id not in agent.SESSIONS:
         raise HTTPException(404, "Call is not active")
+    sess = agent.SESSIONS[call_id]
+    if sess.get("provider") == "elevenlabs" and not sess.get("finished"):
+        await telephony.end_elevenlabs(conn, call_id)
+        return agent.public(sess)
     return agent.finish(conn, call_id)
 
 
 @app.get("/api/calls/{call_id}")
-def get_call(call_id: int, conn=Depends(get_conn)):
+async def get_call(call_id: int, conn=Depends(get_conn)):
     if call_id in agent.SESSIONS:
+        if agent.SESSIONS[call_id].get("provider") == "elevenlabs":
+            await telephony.sync_elevenlabs(conn, call_id)
         return agent.public(agent.SESSIONS[call_id])
     c = db.row(conn, "SELECT * FROM calls WHERE id = ?", (call_id,))
     if not c:

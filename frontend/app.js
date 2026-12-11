@@ -207,8 +207,16 @@ async function startCall(mode) {
   const token = ++state.stopToken;
   let call;
   try {
-    call = await api("/api/calls", { json: { lead_id: lead.id, mode, language: $("#call-lang").value } });
+    const body = { lead_id: lead.id, mode, language: $("#call-lang").value };
+    if (mode === "phone" && state.status.online_calls) {
+      // the online version asks for the call password once per browser tab
+      body.password = sessionStorage.getItem("callPassword") || prompt("Password for real phone calls:") || "";
+      if (!body.password) return;
+      sessionStorage.setItem("callPassword", body.password);  // forgotten again if it is wrong
+    }
+    call = await api("/api/calls", { json: body });
   } catch (e) {
+    if (e.message.includes("password")) sessionStorage.removeItem("callPassword");
     aria(null, "Oops! " + e.message);
     return toast(e.message, 5000);
   }
@@ -443,7 +451,9 @@ async function refreshSettings() {
   const items = [
     [i.groq, "Groq AI brain", "GROQ_API_KEY: smarter replies (free tier)"],
     [i.sarvam, "Sarvam voice", "SARVAM_API_KEY: natural Hindi / Hinglish voice"],
-    i.phone_provider === "twilio"
+    i.phone_provider === "elevenlabs"
+      ? [i.elevenlabs && i.twilio, "ElevenLabs phone calls", "ELEVENLABS_API_KEY, ELEVENLABS_AGENT_ID, TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER" + (state.status.hosted ? ", CALL_PASSWORD" : "")]
+      : i.phone_provider === "twilio"
       ? [i.twilio, "Twilio phone line", "TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER"]
       : [i.plivo, "Phone line (Twilio or Plivo)", "TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM_NUMBER, or PLIVO_AUTH_ID, PLIVO_AUTH_TOKEN, PLIVO_FROM_NUMBER"],
     [i.public_url, "Public address", "PUBLIC_URL: so the phone company can reach this app"],
@@ -458,12 +468,14 @@ async function refreshStatus() {
   state.status = await api("/api/status");
   const demo = state.status.demo;
   $("#demo-switch").setAttribute("aria-checked", String(demo));
-  if (state.status.hosted) $("#demo-banner div").textContent = "This is the online demo: sample data and a pretend phone line. Download the app to use your own data and real calls.";
+  if (state.status.hosted) $("#demo-banner div").textContent = state.status.online_calls
+    ? "This is the online version: sample data, and real phone calls to customers you add (needs the call password). Data resets now and then."
+    : "This is the online demo: sample data and a pretend phone line. Download the app to use your own data and real calls.";
   $("#demo-banner").classList.toggle("hidden", !demo);
   const pill = $("#brain-pill");
   pill.textContent = state.status.ai_brain === "groq" ? "AI brain: Groq" : "AI brain: offline";
   pill.className = "pill " + (state.status.ai_brain === "groq" ? "green" : "grey");
-  $("#phone-hint").textContent = demo ? "Pretend phone line" : state.status.phone_ready ? "Real phone line" : "Needs setup";
+  $("#phone-hint").textContent = state.status.online_calls ? "Real call (password)" : demo ? "Pretend phone line" : state.status.phone_ready ? "Real phone line" : "Needs setup";
   $("#btn-phone").title = state.status.phone_reason || "";
   $(".brand-name").textContent = `${state.status.company_name} Sales Buddy`;
 }
@@ -516,7 +528,7 @@ function bind() {
   $("#lead-select").addEventListener("change", onLeadChange);
   $("#btn-demo").addEventListener("click", () => startCall("demo"));
   $("#btn-talk").addEventListener("click", () => startCall("browser"));
-  $("#btn-phone").addEventListener("click", () => startCall(state.status.demo ? "demo" : "phone"));
+  $("#btn-phone").addEventListener("click", () => startCall(state.status.demo && !state.status.online_calls ? "demo" : "phone"));
   $("#btn-end").addEventListener("click", endCall);
   const send = () => { const v = $("#say-input").value.trim(); $("#say-input").value = ""; if (v) { state.recognizer?.abort(); sendLine(v, state.stopToken); } };
   $("#btn-send").addEventListener("click", send);

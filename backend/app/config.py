@@ -39,14 +39,22 @@ PUBLIC_URL = env("PUBLIC_URL").rstrip("/")  # e.g. https://abcd.ngrok-free.app
 TWILIO_ACCOUNT_SID = env("TWILIO_ACCOUNT_SID")
 TWILIO_AUTH_TOKEN = env("TWILIO_AUTH_TOKEN")
 TWILIO_FROM_NUMBER = env("TWILIO_FROM_NUMBER")
+# ElevenLabs runs the whole voice conversation on its own servers (used online)
+ELEVENLABS_API_KEY = env("ELEVENLABS_API_KEY")
+ELEVENLABS_AGENT_ID = env("ELEVENLABS_AGENT_ID")
+ELEVENLABS_PHONE_NUMBER_ID = env("ELEVENLABS_PHONE_NUMBER_ID")  # optional: found or imported from TWILIO_*
+# Password for placing real calls from the online version (anyone can open the site)
+CALL_PASSWORD = env("CALL_PASSWORD")
 
 
 def phone_provider() -> str:
-    """Which phone company places real calls: PHONE_PROVIDER in .env, otherwise
-    Twilio when its keys are set, otherwise Plivo."""
+    """Who places real calls: PHONE_PROVIDER in .env; otherwise ElevenLabs online,
+    and on a computer Twilio when its keys are set, otherwise Plivo."""
     chosen = env("PHONE_PROVIDER").lower()
-    if chosen in ("twilio", "plivo"):
+    if chosen in ("twilio", "plivo", "elevenlabs"):
         return chosen
+    if ON_VERCEL and ELEVENLABS_API_KEY and ELEVENLABS_AGENT_ID:
+        return "elevenlabs"
     return "twilio" if TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER else "plivo"
 
 
@@ -57,6 +65,8 @@ def integrations() -> dict:
         "sarvam": bool(SARVAM_API_KEY),
         "plivo": bool(PLIVO_AUTH_ID and PLIVO_AUTH_TOKEN and PLIVO_FROM_NUMBER),
         "twilio": bool(TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN and TWILIO_FROM_NUMBER),
+        "elevenlabs": bool(ELEVENLABS_API_KEY and ELEVENLABS_AGENT_ID),
+        "call_password": bool(CALL_PASSWORD),
         "phone_provider": phone_provider(),
         "public_url": bool(PUBLIC_URL),
     }

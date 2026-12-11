@@ -49,7 +49,7 @@ python -m venv .venv
 
 ### Real phone calls
 
-Real calls run on your computer (the online demo never dials). You need a phone account with **Twilio** or **Plivo**.
+On your computer, real calls go through **Twilio** or **Plivo**. (For calls from the online version, see the ElevenLabs section below.)
 
 ```bash
 pip install -r requirements-phone.txt
@@ -63,6 +63,16 @@ cloudflared tunnel --url http://localhost:8000
 Put the https address it prints into `PUBLIC_URL`, restart, and **Call phone** turns on.
 
 **Twilio free trial:** it only calls numbers you have verified in the Twilio console (Phone Numbers → Verified Caller IDs), and every call starts with a short Twilio trial message. To call Indian numbers from a US Twilio number, turn on India in Voice → Settings → Geo permissions. If Twilio refuses a call, the dashboard shows Twilio's reason.
+
+### Real phone calls from the online version (ElevenLabs)
+
+The online version can place real calls through an [ElevenLabs agent](https://elevenlabs.io/agents). ElevenLabs runs the whole voice conversation on its own servers, using your Twilio number, so nothing heavy runs on Vercel.
+
+1. In Vercel, Settings, Environment Variables, add: `ELEVENLABS_API_KEY`, `ELEVENLABS_AGENT_ID`, `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`, and `CALL_PASSWORD` (any password you choose: anyone can open the site, so real calls ask for it). Then redeploy.
+2. In ElevenLabs, open the agent's Security settings and allow overrides for the system prompt, first message and language. Each call sends the agent its script: your PDF knowledge, the customer's details and your free meeting slots.
+3. On the site, add your own customer (sample customers have made-up numbers and can't be called), tick consent, and press **Call phone**.
+
+The app connects your Twilio number to ElevenLabs on the first call (or set `ELEVENLABS_PHONE_NUMBER_ID` to use a number already there). Keep the dashboard open during the call: it shows the transcript live and saves the outcome, meeting and follow-up when the call ends. On a computer, add `PHONE_PROVIDER=elevenlabs` to `.env` to use ElevenLabs there too.
 
 How a phone call works: Twilio or Plivo rings the prospect. When they answer, the phone company streams the audio to `/ws/twilio/{call_id}` or `/ws/plivo/{call_id}`. There, a [Pipecat](https://github.com/pipecat-ai/pipecat) pipeline runs Silero (detects when someone stops talking) → Groq Whisper (speech to text) → Groq LLM → Sarvam or Groq voice → back to the caller, and the caller can interrupt at any time. The transcript appears live on the dashboard. When the call ends, the AI reads the transcript, saves the outcome, books any meeting that was agreed and drafts the follow-up.
 

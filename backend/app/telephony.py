@@ -1,22 +1,27 @@
-"""Real phone calls: Twilio or Plivo dials the prospect and streams the audio to
-a Pipecat pipeline (Groq Whisper → Groq LLM → Sarvam/Groq voice) over a websocket.
+"""Real phone calls, in one of two ways:
 
-Needs: requirements-phone.txt, GROQ_API_KEY, TWILIO_* or PLIVO_* keys and
-PUBLIC_URL (a public https address for this server, e.g. from cloudflared).
+* On a computer: Twilio or Plivo dials the prospect and streams the audio to a
+  Pipecat pipeline (Groq Whisper → Groq LLM → Sarvam/Groq voice) over a websocket.
+  Needs requirements-phone.txt, GROQ_API_KEY, TWILIO_* or PLIVO_* keys and PUBLIC_URL.
+* Online (or PHONE_PROVIDER=elevenlabs): an ElevenLabs agent places the call from
+  your Twilio number and runs the whole conversation on ElevenLabs' servers. The app
+  sends it the sales script for this customer, follows the transcript while the
+  dashboard is open, then saves the outcome. Needs ELEVENLABS_* and TWILIO_* keys.
 """
 import asyncio
 import logging
+import time
 from xml.sax.saxutils import escape
 
 import httpx
 
-from . import agent, config, db, knowledge, prompts, scheduling
+from . import agent, compliance, config, db, knowledge, prompts, scheduling
 
 log = logging.getLogger("sales_ai.phone")
 _WRAP_UPS: set = set()  # keeps end-of-call tasks alive until they finish
 
 
-PROVIDER_NAMES = {"twilio": "Twilio", "plivo": "Plivo"}
+PROVIDER_NAMES = {"twilio": "Twilio", "plivo": "Plivo", "elevenlabs": "ElevenLabs"}
 PROVIDER_KEYS = {
     "twilio": "TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / TWILIO_FROM_NUMBER",
     "plivo": "PLIVO_AUTH_ID / PLIVO_AUTH_TOKEN / PLIVO_FROM_NUMBER",
@@ -26,6 +31,8 @@ PROVIDER_KEYS = {
 def phone_ready() -> tuple[bool, str]:
     i = config.integrations()
     provider = config.phone_provider()
+    if provider == "elevenlabs":
+        return _elevenlabs_ready(i)
     missing = [n for n, ok in ((PROVIDER_KEYS[provider], i[provider]),
                                ("PUBLIC_URL", i["public_url"]), ("GROQ_API_KEY", i["groq"])) if not ok]
     if missing:
@@ -37,8 +44,15 @@ def phone_ready() -> tuple[bool, str]:
     return True, ""
 
 
+def online_calls_ready() -> bool:
+    """The online version places real calls only through ElevenLabs, behind CALL_PASSWORD."""
+    return config.ON_VERCEL and config.phone_provider() == "elevenlabs" and phone_ready()[0]
+
+
 async def dial(conn, call_id: int, to_number: str) -> str:
     """Ask the phone company to place the call. It then fetches /<provider>/answer."""
+    if config.phone_provider() == "elevenlabs":
+        return await _dial_elevenlabs(conn, call_id, to_number)
     if config.phone_provider() == "twilio":
         return await _dial_twilio(conn, call_id, to_number)
     url = f"https://api.plivo.com/v1/Account/{config.PLIVO_AUTH_ID}/Call/"
@@ -233,3 +247,157 @@ def on_hangup(conn, call_id: int) -> None:
         sess["duration_override"] = 0
         agent.finish(conn, call_id)
 
+
+
+# ---------------- ElevenLabs (the agent runs the call on ElevenLabs' servers) ----------------
+EL_API = "https://api.elevenlabs.io/v1/convai"
+_EL_NUMBER: dict = {}  # cached ElevenLabs id of the Twilio number
+
+
+def _elevenlabs_ready(i: dict) -> tuple[bool, str]:
+    missing = []
+    if not i["elevenlabs"]:
+        missing.append("ELEVENLABS_API_KEY / ELEVENLABS_AGENT_ID")
+    if not (config.ELEVENLABS_PHONE_NUMBER_ID or i["twilio"]):
+        missing.append("TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / TWILIO_FROM_NUMBER")
+    if config.ON_VERCEL and not config.CALL_PASSWORD:
+        missing.append("CALL_PASSWORD")
+    if missing:
+        where = "Vercel (Settings, Environment Variables), then redeploy" if config.ON_VERCEL else ".env"
+        return False, f"Add to {where}: " + ", ".join(missing)
+    return True, ""
+
+
+def _el_headers() -> dict:
+    return {"xi-api-key": config.ELEVENLABS_API_KEY}
+
+
+def _el_check(r) -> None:
+    """Raise with ElevenLabs' own explanation when a request fails."""
+    if r.status_code < 400:
+        return
+    try:
+        detail = r.json().get("detail", r.text)
+    except ValueError:
+        detail = r.text
+    if isinstance(detail, dict):
+        detail = detail.get("message") or detail.get("status") or str(detail)
+    elif isinstance(detail, list):
+        detail = "; ".join(str(d.get("msg", d)) if isinstance(d, dict) else str(d) for d in detail)
+    raise RuntimeError(f"{detail} (HTTP {r.status_code})")
+
+
+async def _el_phone_number_id(client) -> str:
+    """The ElevenLabs id of the number to call from: ELEVENLABS_PHONE_NUMBER_ID, or the
+    Twilio number already connected in ElevenLabs, or the Twilio number imported now."""
+    if config.ELEVENLABS_PHONE_NUMBER_ID:
+        return config.ELEVENLABS_PHONE_NUMBER_ID
+    want = compliance.normalize_phone(config.TWILIO_FROM_NUMBER)
+    if _EL_NUMBER.get(want):
+        return _EL_NUMBER[want]
+    r = await client.get(f"{EL_API}/phone-numbers", headers=_el_headers())
+    _el_check(r)
+    data = r.json()
+    for n in data if isinstance(data, list) else data.get("phone_numbers", []):
+        if compliance.normalize_phone(n.get("phone_number", "")) == want and n.get("phone_number_id"):
+            _EL_NUMBER[want] = n["phone_number_id"]
+            return _EL_NUMBER[want]
+    r = await client.post(f"{EL_API}/phone-numbers", headers=_el_headers(), json={
+        "provider": "twilio", "phone_number": want, "label": "Sales Buddy line",
+        "sid": config.TWILIO_ACCOUNT_SID, "token": config.TWILIO_AUTH_TOKEN,
+    })
+    _el_check(r)
+    _EL_NUMBER[want] = r.json()["phone_number_id"]
+    return _EL_NUMBER[want]
+
+
+async def _dial_elevenlabs(conn, call_id: int, to_number: str) -> str:
+    sess = agent.SESSIONS[call_id]
+    s = db.all_settings(conn)
+    lead = sess["lead"]
+    sess["slots"] = scheduling.next_slots(conn, 2)
+    script = prompts.system_prompt(
+        agent=s["agent_name"], company=s["company_name"], language=sess["language"], lead=lead,
+        brain=knowledge.get_brain(conn),
+        snippets=knowledge.search(conn, lead.get("service", "") + " " + lead.get("business_info", ""), k=3),
+        slots=sess["slots"], phone=True,
+    )
+    async with httpx.AsyncClient(timeout=30) as client:
+        body = {
+            "agent_id": config.ELEVENLABS_AGENT_ID,
+            "agent_phone_number_id": await _el_phone_number_id(client),
+            "to_number": "+" + to_number.lstrip("+"),
+            "conversation_initiation_client_data": {"conversation_config_override": {"agent": {
+                "prompt": {"prompt": script},
+                "first_message": sess["history"][0]["text"],
+                "language": "en" if sess["language"] == "english" else "hi",
+            }}},
+        }
+        r = await client.post(f"{EL_API}/twilio/outbound-call", headers=_el_headers(), json=body)
+    _el_check(r)
+    data = r.json()
+    if data.get("success") is False or not data.get("conversation_id"):
+        raise RuntimeError(data.get("message") or "ElevenLabs did not start the call")
+    sess.update(provider="elevenlabs", el_conversation_id=data["conversation_id"], el_call_sid=data.get("callSid"))
+    db.update(conn, "calls", call_id, {"provider_call_id": data["conversation_id"]})
+    return data["conversation_id"]
+
+
+async def sync_elevenlabs(conn, call_id: int, force: bool = False) -> None:
+    """Copy the live transcript from ElevenLabs; once the call is over, save the outcome.
+    Called while the dashboard follows the call, so it needs no background worker."""
+    sess = agent.SESSIONS.get(call_id)
+    if not sess or sess.get("finished") or not sess.get("el_conversation_id"):
+        return
+    if not force and time.time() - sess.get("el_synced_at", 0) < 2.5:
+        return
+    sess["el_synced_at"] = time.time()
+    try:
+        async with httpx.AsyncClient(timeout=15) as client:
+            r = await client.get(f"{EL_API}/conversations/{sess['el_conversation_id']}", headers=_el_headers())
+        if r.status_code == 404:  # not created yet: the phone is still ringing
+            return
+        _el_check(r)
+        data = r.json()
+    except Exception as exc:  # keep the call going; the next poll tries again
+        log.warning("Could not read the ElevenLabs conversation: %s", exc)
+        return
+    turns = [
+        {"role": "agent" if t.get("role") == "agent" else "prospect", "text": t["message"].strip()}
+        for t in data.get("transcript") or [] if (t.get("message") or "").strip()
+    ]
+    if turns:
+        sess["history"] = turns
+        agent._persist(conn, sess)
+    if data.get("status") in ("done", "failed"):
+        await _el_wrap_up(conn, call_id, data)
+
+
+async def _el_wrap_up(conn, call_id: int, data: dict) -> None:
+    sess = agent.SESSIONS[call_id]
+    if sess.get("finished"):
+        return
+    sess["duration_override"] = int((data.get("metadata") or {}).get("call_duration_secs") or 0)
+    if not any(h["role"] == "prospect" for h in sess["history"]):
+        sess["outcome"] = "no_answer"
+        agent.finish(conn, call_id)
+    else:
+        await agent.analyze_transcript(conn, call_id)
+
+
+async def end_elevenlabs(conn, call_id: int) -> None:
+    """End button: hang up through Twilio, then save what was said."""
+    sess = agent.SESSIONS[call_id]
+    sid = sess.get("el_call_sid")
+    if sid and config.TWILIO_ACCOUNT_SID and config.TWILIO_AUTH_TOKEN:
+        try:
+            async with httpx.AsyncClient(timeout=15) as client:
+                await client.post(
+                    f"https://api.twilio.com/2010-04-01/Accounts/{config.TWILIO_ACCOUNT_SID}/Calls/{sid}.json",
+                    data={"Status": "completed"}, auth=(config.TWILIO_ACCOUNT_SID, config.TWILIO_AUTH_TOKEN),
+                )
+        except Exception as exc:
+            log.warning("Could not hang up the Twilio call: %s", exc)
+    await sync_elevenlabs(conn, call_id, force=True)
+    if not sess.get("finished"):
+        await _el_wrap_up(conn, call_id, {})
