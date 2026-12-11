@@ -475,7 +475,7 @@ async function refreshStatus() {
   const pill = $("#brain-pill");
   pill.textContent = state.status.ai_brain === "groq" ? "AI brain: Groq" : "AI brain: offline";
   pill.className = "pill " + (state.status.ai_brain === "groq" ? "green" : "grey");
-  $("#phone-hint").textContent = state.status.online_calls ? "Real call (password)" : demo ? "Pretend phone line" : state.status.phone_ready ? "Real phone line" : "Needs setup";
+  $("#phone-hint").textContent = state.status.online_calls ? "Real call (password)" : state.status.hosted && state.status.integrations.phone_provider === "elevenlabs" ? "Pretend line (setup: hover)" : demo ? "Pretend phone line" : state.status.phone_ready ? "Real phone line" : "Needs setup";
   $("#btn-phone").title = state.status.phone_reason || "";
   $(".brand-name").textContent = `${state.status.company_name} Sales Buddy`;
 }

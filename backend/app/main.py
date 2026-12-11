@@ -59,7 +59,8 @@ def status(conn=Depends(get_conn)):
     return {
         "demo": db.is_demo(), "integrations": config.integrations(),
         "phone_ready": ready and (online_calls or not db.is_demo()), "online_calls": online_calls,
-        "phone_reason": "" if online_calls else "Demo mode uses a pretend phone line" if db.is_demo() else reason,
+        "phone_reason": "" if online_calls else reason if config.ON_VERCEL and config.phone_provider() == "elevenlabs"
+        else "Demo mode uses a pretend phone line" if db.is_demo() else reason,
         "ai_brain": "groq" if llm.allowed(db.is_demo()) else "offline",
         "company_name": s["company_name"], "agent_name": s["agent_name"], "hosted": config.ON_VERCEL,
     }
